@@ -1042,12 +1042,6 @@ public:
     }
 
     bool needsReleaseNotify() override { return true; }
-
-    void onBufferAttached() override {
-        notifyBufferAttached();
-    }
-
-    bool needsAttachNotify() override { return true; }
 };
 
 class BufferCallback : public CodecBase::BufferCallback {
