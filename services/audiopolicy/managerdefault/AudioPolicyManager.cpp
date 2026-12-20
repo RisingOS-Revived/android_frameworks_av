@@ -1788,8 +1788,17 @@ status_t AudioPolicyManager::openDirectOutput(audio_stream_type_t stream,
     // Reject flag combinations that do not make sense. Note that the requested flags might not
     // have the 'DIRECT' flag set, however once a direct-capable profile is found, it will
     // combine the requested flags with its own flags, yielding an unsupported combination.
-    audio_output_flags_t directFlags =
-            static_cast<audio_output_flags_t>(*flags & ~AUDIO_OUTPUT_FLAG_DEEP_BUFFER);
+    audio_output_flags_t directFlags = *flags;
+    if ((directFlags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) != 0) {
+        // Music players ask for both flags to play hi-res PCM. The mixed deep buffer output can
+        // only resample it, so let an explicit request for a direct output win.
+        if ((directFlags & AUDIO_OUTPUT_FLAG_DIRECT) == 0 || !audio_is_linear_pcm(config->format)
+                || config->sample_rate <= 48000 || config->sample_rate > SAMPLE_RATE_HZ_MAX) {
+            return NAME_NOT_FOUND;
+        }
+        directFlags = static_cast<audio_output_flags_t>(
+                directFlags & ~AUDIO_OUTPUT_FLAG_DEEP_BUFFER);
+    }
 
     // Do not allow offloading if one non offloadable effect is enabled or MasterMono is enabled.
     // This prevents creating an offloaded track and tearing it down immediately after start
