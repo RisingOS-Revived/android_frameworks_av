@@ -128,7 +128,6 @@ c2_status_t C2SoftFlacDec::onInit() {
 
 c2_status_t C2SoftFlacDec::onStop() {
     if (mFLACDecoder) mFLACDecoder->flush();
-    mInputBufferCount = 0;
     memset(&mStreamInfo, 0, sizeof(mStreamInfo));
     mHasStreamInfo = false;
     mSignalledError = false;
@@ -137,6 +136,7 @@ c2_status_t C2SoftFlacDec::onStop() {
 }
 
 void C2SoftFlacDec::onReset() {
+    mInputBufferCount = 0;
     (void)onStop();
 }
 
@@ -146,11 +146,7 @@ void C2SoftFlacDec::onRelease() {
 }
 
 c2_status_t C2SoftFlacDec::onFlush_sm() {
-    if (!mHasStreamInfo) return onStop();
-    mInputBufferCount = 0;
-    mSignalledOutputEos = false;
-    mSignalledError = !mFLACDecoder->flushForSeek();
-    return mSignalledError ? C2_CORRUPTED : C2_OK;
+    return onStop();
 }
 
 status_t C2SoftFlacDec::initDecoder() {
@@ -194,6 +190,7 @@ void C2SoftFlacDec::process(
     }
 
     C2ReadView rView = mDummyReadView;
+    size_t inOffset = 0u;
     size_t inSize = 0u;
     if (!work->input.buffers.empty()) {
         rView = work->input.buffers[0]->data().linearBlocks().front().map().get();
@@ -219,23 +216,18 @@ void C2SoftFlacDec::process(
         return;
     }
 
-    if (mInputBufferCount == 0 && !mHasStreamInfo && !codecConfig) {
+    if (mInputBufferCount == 0 && !codecConfig) {
         ALOGV("First frame has to include configuration, forcing config");
         codecConfig = true;
     }
 
-    if (codecConfig && mHasStreamInfo) {
-        if (mInputBufferCount != 0) {
+    uint8_t *input = const_cast<uint8_t *>(rView.data() + inOffset);
+    if (codecConfig) {
+        if (mHasStreamInfo) {
             ALOGV("Ignore Codec Config");
             fillEmptyWork(work);
             return;
         }
-        // Only the first input after a seek may replace the retained STREAMINFO.
-        (void)onStop();
-    }
-
-    const uint8_t *input = rView.data();
-    if (codecConfig) {
         status_t decoderErr = mFLACDecoder->parseMetadata(input, inSize);
         if (decoderErr != OK && decoderErr != WOULD_BLOCK) {
             ALOGE("process: FLACDecoder parseMetaData returns error %d", decoderErr);
@@ -340,7 +332,9 @@ c2_status_t C2SoftFlacDec::drain(
         return C2_OMITTED;
     }
 
-    return drainMode == DRAIN_COMPONENT_WITH_EOS ? onStop() : C2_OK;
+    if (mFLACDecoder) mFLACDecoder->flush();
+
+    return C2_OK;
 }
 
 class C2SoftFlacDecFactory : public C2ComponentFactory {
